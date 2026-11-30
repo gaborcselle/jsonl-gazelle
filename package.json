@@ -2,7 +2,7 @@
   "name": "jsonl-gazelle",
   "displayName": "JSONL Gazelle",
   "description": "Fast JSONL / NDJSON viewer / editor for VS Code with advanced features including Table View and Pretty Print view.",
-  "version": "0.7.3",
+  "version": "0.8.0",
   "publisher": "gabor",
   "icon": "jsonl-gazelle.png",
   "engines": {
@@ -26,7 +26,12 @@
     "openai",
     "anthropic",
     "claude",
-    "gemini"
+    "gemini",
+    "llm",
+    "fine-tuning",
+    "dataset",
+    "batch api",
+    "chat"
   ],
   "repository": {
     "type": "git",
@@ -228,7 +233,7 @@
     "compile": "tsc -p ./",
     "bundle": "esbuild src/extension.ts --bundle --outfile=out/extension.js --external:vscode --format=cjs --platform=node --target=node16 --minify",
     "watch": "tsc -watch -p ./",
-    "test": "npm run compile && node test/rowMapping.test.js && node test/sorting.test.js && node test/prettyToJsonl.test.js && node test/diff.test.js && node test/webviewScripts.test.js && node test/sortJumpNotice.test.js && node test/columns.test.js && node test/columnVisibility.test.js && node test/hiddenColumnsBadge.test.js && node test/gridNavigation.test.js && node test/cellCursor.test.js && node test/prettyLineNumbers.test.js && node test/formatOnSave.test.js && node test/documentText.test.js && node test/nestedPath.test.js && node test/findReplace.test.js && node test/provider.test.js && node test/splitFile.test.js && node test/gitHead.test.js && node test/aiProviders.test.js",
+    "test": "npm run compile && node test/rowMapping.test.js && node test/sorting.test.js && node test/prettyToJsonl.test.js && node test/diff.test.js && node test/webviewScripts.test.js && node test/sortJumpNotice.test.js && node test/columns.test.js && node test/columnVisibility.test.js && node test/hiddenColumnsBadge.test.js && node test/gridNavigation.test.js && node test/cellCursor.test.js && node test/prettyLineNumbers.test.js && node test/formatOnSave.test.js && node test/documentText.test.js && node test/nestedPath.test.js && node test/llmFormats.test.js && node test/findReplace.test.js && node test/provider.test.js && node test/splitFile.test.js && node test/gitHead.test.js && node test/aiProviders.test.js",
     "lint": "eslint src --ext .ts"
   },
   "devDependencies": {

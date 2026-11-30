@@ -20,6 +20,13 @@ Fast JSONL viewer / editor for VS Code with advanced features including Table Vi
 
 ## What's new
 
+- *v0.8.0*: **LLM format awareness.** JSONL Gazelle now recognises the files LLM tooling reads and writes, and a new chip in the toolbar names the format when it finds one:
+  - Fine-tuning and eval data: OpenAI-style chat (`messages`), Claude-style (`system` + `messages`, as for Bedrock), preference / DPO data (OpenAI `preferred_output` / `non_preferred_output` and TRL `prompt` / `chosen` / `rejected`), ShareGPT, Gemini `contents`, Alpaca and prompt / completion
+  - Batch files: OpenAI Batch requests and results, Claude Message Batches requests and results, and Gemini Batch lines
+  - Agent sessions: Claude Code transcripts and `stream-json` output, Codex CLI rollouts, and the Hugging Face Session Trace format
+  - Click the chip (or press `C` on a row) to open a **Conversation** panel beside the table that draws the selected row as a chat — system, user and assistant turns, tool calls with their arguments, tool results, thinking, and `weight: 0` turns — and follows the cell cursor. Preference rows show the chosen and rejected answers side by side; session files show the whole session as one timeline, and clicking a message jumps to its line
+  - The **Format check** tab counts messages, roles, models and estimated tokens, and lists problems that would make an upload fail or train badly — a missing assistant turn, unknown roles, empty content, tool-call arguments that aren't a JSON string, tool results with no matching call, invalid `weight`s, non-alternating Claude turns, duplicate batch `custom_id`s, mixed models in an OpenAI batch, and failed batch requests. Click a problem to jump to its row
+  - The Anthropic AI provider now defaults to Claude Opus 5.5, with Claude Sonnet 5.5 and Claude Haiku 5.5 offered before the live model list loads
 - *v0.7.3*: Bug fixes, several of which could lose data — updating is recommended:
   - Table and Pretty Print edits now change only the rows you edit. Lines that aren't valid JSON, blank lines, large integer IDs, number spellings like `1.50`, CRLF line endings and the final newline are all kept; before, a single cell edit rewrote the whole file and dropped them
   - With several JSONL files open, editing one could change another, or even replace it with the other file's rows. Each editor now works on its own file
@@ -58,6 +65,7 @@ Fast JSONL viewer / editor for VS Code with advanced features including Table Vi
 - **Sorting**: Right-click a column header and open the **Sort** submenu — **Display Sorted** reorders just the view and leaves the file alone, **Sort Rows** reorders the file itself (undo with `Ctrl`/`Cmd+Z`). Values are typed automatically, so timestamps sort chronologically and amounts like `$1,200.00` sort by value rather than as text
 - **JSONL-Aware Diff**: Diff a file against Git HEAD or another JSONL file with row alignment and field-level change highlighting — edited rows show exactly which fields changed (`old → new`) instead of a wall of raw JSON
 - **Memory Efficient**: All processing happens in-memory without creating separate files
+- **LLM Format Awareness**: Detects chat fine-tuning data, preference (DPO) data, ShareGPT, Gemini, batch request/result files and agent session transcripts; shows the selected row as a conversation in a side panel and checks the whole file for upload-breaking problems
 - **AI Features**: Generate columns and rows with AI using OpenAI, Anthropic, Google Gemini, or a local OpenAI-compatible server (Ollama, LM Studio, vLLM, ...) — model lists are fetched live from each provider
 
 ## Usage
@@ -71,7 +79,8 @@ Fast JSONL viewer / editor for VS Code with advanced features including Table Vi
 7. Pretty Print navigation: Use `Ctrl+Alt+↑` / `Ctrl+Alt+↓` (`Cmd+Option+↑` / `Cmd+Option+↓` on macOS) to jump between JSONL entries
 8. Raw view navigation: Use `Ctrl+Alt+↑` / `Ctrl+Alt+↓` (`Cmd+Option+↑` / `Cmd+Option+↓` on macOS) to jump to the previous/next JSONL line
 9. Move current line: Use `Alt+↑` / `Alt+↓` (`Option+↑` / `Option+↓` on macOS) to move the current line up or down in the editor
-10. Diff view: Run **JSONL Gazelle: Diff with Git HEAD** (command palette, editor title button, or right-click in the Explorer / Source Control view) to see uncommitted changes with per-field highlighting; use **JSONL Gazelle: Compare with JSONL File...** to compare two files. Click a modified row to see the full before/after JSON, and click a `⋯ unchanged lines` separator to reveal hidden context
+10. LLM files: when the toolbar shows a format chip (e.g. **OpenAI chat**, **Claude Batch results**, **Claude Code session**), click it or press `C` with the cell cursor on a row to open the Conversation panel. It follows the cursor; `‹` / `›` step through rows. The **Format check** tab lists problems per row — click one to jump to it
+11. Diff view: Run **JSONL Gazelle: Diff with Git HEAD** (command palette, editor title button, or right-click in the Explorer / Source Control view) to see uncommitted changes with per-field highlighting; use **JSONL Gazelle: Compare with JSONL File...** to compare two files. Click a modified row to see the full before/after JSON, and click a `⋯ unchanged lines` separator to reveal hidden context
 
 ## Settings
 
@@ -125,7 +134,8 @@ This will create `test-data/large.jsonl` with:
 The generated file is automatically excluded from git via `.gitignore` to keep the repository lightweight.
 
 ## What's next / Roadmap
-- [ ] **LLM / chat-format awareness**: detect `messages: [{role, content}]` rows and render them as a conversation, with format validation for fine-tuning and eval files
+- [x] **LLM / chat-format awareness**: detect `messages: [{role, content}]` rows and render them as a conversation, with format validation for fine-tuning and eval files (v0.8.0)
+- [ ] **Convert between LLM formats**: e.g. ShareGPT or Alpaca to OpenAI chat, or a batch results file joined back onto its requests by `custom_id`
 - [ ] **Row detail side panel**: a resizable panel showing the selected row as pretty-printed JSON, so large fields stay readable without widening the table https://github.com/gaborcselle/jsonl-gazelle/issues/38
 - [ ] **Column profiling / stats popover**: per-column type distribution, null rate, distinct count, min/max/mean, and top values from the header context menu
 
