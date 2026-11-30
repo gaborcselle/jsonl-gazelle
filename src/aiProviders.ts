@@ -36,8 +36,8 @@ export const AI_PROVIDERS: Record<AIProvider, ProviderMeta> = {
         label: 'Anthropic',
         keySecret: 'anthropicApiKey',
         modelStateKey: 'anthropicModel',
-        defaultModel: 'claude-opus-4-8',
-        fallbackModels: ['claude-opus-4-8', 'claude-sonnet-5', 'claude-haiku-4-5'],
+        defaultModel: 'claude-opus-5-5',
+        fallbackModels: ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5'],
         keyPlaceholder: 'sk-ant-...'
     },
     gemini: {

@@ -45,6 +45,12 @@ ${styles}
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3h7a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-7m0-18H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h7m0-18v18"></path></svg>
                 Columns
             </button>
+            <!-- Shown when the file is in a known LLM format (chat, preference, batch, agent session) -->
+            <button class="column-manager-btn llm-format-btn" id="llmFormatBtn" style="display: none;" data-tooltip="LLM format detected: view rows as conversations and check the file (C)">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path></svg>
+                <span id="llmFormatLabel"></span>
+                <span class="llm-issue-badge" id="llmIssueBadge" style="display: none;"></span>
+            </button>
             <!-- File stats (records / columns / size), shown on demand -->
             <div class="file-info-control">
                 <button class="column-manager-btn" id="fileInfoBtn" data-tooltip="File stats: records, columns, size">
@@ -100,6 +106,7 @@ ${styles}
             <div class="regex-error" id="regexError" style="display: none;"></div>
         </div>
 
+        <div class="content-row">
         <div class="table-container" id="tableContainer">
             <div class="indexing" id="indexingDiv">
                 <img src="${gazelleAnimationUri}" style="width: 32px; height: 32px;" alt="Indexing...">
@@ -125,6 +132,24 @@ ${styles}
                     <div id="rawEditor" style="height: 100%; width: 100%;"></div>
                 </div>
             </div>
+        </div>
+
+        <!-- Conversation / format-check panel for LLM-format files -->
+        <aside class="chat-panel" id="chatPanel" style="display: none;" aria-label="Conversation">
+            <div class="chat-panel-header">
+                <div class="chat-panel-tabs">
+                    <button class="active" data-chat-mode="conversation">Conversation</button>
+                    <button data-chat-mode="check">Format check</button>
+                </div>
+                <button class="modal-close" id="chatPanelCloseBtn" title="Close (C)">&times;</button>
+            </div>
+            <div class="chat-panel-nav" id="chatPanelNav">
+                <button class="chat-nav-btn" id="chatPrevBtn" title="Previous row">&#8249;</button>
+                <span class="chat-row-label" id="chatRowLabel"></span>
+                <button class="chat-nav-btn" id="chatNextBtn" title="Next row">&#8250;</button>
+            </div>
+            <div class="chat-panel-body" id="chatPanelBody"></div>
+        </aside>
         </div>
     </div>
 

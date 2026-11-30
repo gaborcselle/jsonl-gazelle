@@ -3,6 +3,7 @@
  */
 
 import { COLUMN_TYPE_LABELS } from '../jsonl/sorting';
+import { createLlmFormats } from '../jsonl/llmFormats';
 
 export const scripts = `
         const vscode = acquireVsCodeApi();
@@ -710,6 +711,12 @@ export const scripts = `
                 moveCursorRowInFile(letter === 'u' ? -1 : 1);
                 return;
             }
+            // C shows the row under the cursor as a conversation (LLM-format files)
+            if (letter === 'c' && !e.shiftKey && llmDetection && (zone === 'cell' || zone === 'rowHeader')) {
+                e.preventDefault();
+                toggleChatPanel();
+                return;
+            }
             if (zone === 'rowHeader' && (e.key === 'Delete' || e.key === 'Backspace')) {
                 e.preventDefault();
                 deleteCursorRow();
@@ -766,6 +773,7 @@ export const scripts = `
 
         // File stats popover
         document.getElementById('fileInfoBtn').addEventListener('click', () => toggleFileInfo());
+        setupChatPanel();
         // A resize can move or rewrap the toolbar out from under the popover
         window.addEventListener('resize', () => toggleFileInfo(true));
 
@@ -1555,10 +1563,10 @@ export const scripts = `
             provider: 'openai',
             keys: { openai: '', anthropic: '', gemini: '', local: '' },
             loadedKeys: { openai: '', anthropic: '', gemini: '', local: '' },
-            models: { openai: 'gpt-5.4-mini', anthropic: 'claude-opus-4-8', gemini: 'gemini-2.5-flash', local: '' },
+            models: { openai: 'gpt-5.4-mini', anthropic: 'claude-opus-5-5', gemini: 'gemini-2.5-flash', local: '' },
             availableModels: {
                 openai: ['gpt-5.4', 'gpt-5.4-mini', 'gpt-5.4-nano'],
-                anthropic: ['claude-opus-4-8', 'claude-sonnet-5', 'claude-haiku-4-5'],
+                anthropic: ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5'],
                 gemini: ['gemini-2.5-pro', 'gemini-2.5-flash', 'gemini-2.5-flash-lite'],
                 local: []
             },
@@ -2465,6 +2473,7 @@ export const scripts = `
             }
 
             currentData = data;
+            onLlmDataChanged();
 
             // Handle loading state in header
             const logo = document.getElementById('logo');
@@ -2692,6 +2701,482 @@ export const scripts = `
                 renderFileInfo();
                 positionFileInfo();
             }
+        }
+
+        // --- LLM / chat formats ---------------------------------------------
+        // The detector, the row -> conversation mapping and the checks are
+        // src/jsonl/llmFormats.ts, embedded here as source so both sides run
+        // the same code (see the note at the top of that file).
+        const llmFormats = (${createLlmFormats.toString()})();
+        // Above this many rows the format check only runs when asked for, so
+        // a huge file doesn't stall the webview on every update
+        const LLM_AUTO_CHECK_MAX_ROWS = 100000;
+        const CHAT_PANEL_MAX_MESSAGES = 1500;
+        const CHAT_PART_PREVIEW_CHARS = 2000;
+        let llmDetection = null;
+        let llmReport = null;
+        let llmReportRows = 0;
+        let llmReportTimer = null;
+        let chatPanelOpen = false;
+        let chatPanelMode = 'conversation';
+        let chatPanelRenderTimer = null;
+
+        function getAllRows() {
+            return Array.isArray(currentData.allRows) ? currentData.allRows : (currentData.rows || []);
+        }
+
+        // Called after every update and append: re-detect the format from the
+        // first rows and re-run the check a moment later
+        function onLlmDataChanged() {
+            const rows = getAllRows();
+            const detection = llmFormats.detectFormat(rows);
+            const before = llmDetection ? llmDetection.format.id : null;
+            const after = detection ? detection.format.id : null;
+            llmDetection = detection;
+            if (before !== after) llmReport = null;
+            if (llmReportTimer) clearTimeout(llmReportTimer);
+            llmReportTimer = null;
+            if (detection && rows.length <= LLM_AUTO_CHECK_MAX_ROWS) {
+                llmReportTimer = setTimeout(() => {
+                    llmReportTimer = null;
+                    computeLlmReport();
+                }, 250);
+            } else if (detection && llmReport && llmReportRows !== rows.length) {
+                // A big file's old report no longer covers every row
+                llmReport = null;
+            }
+            updateLlmFormatButton();
+            if (chatPanelOpen) {
+                if (!detection) closeChatPanel();
+                else scheduleChatPanelRender();
+            }
+        }
+
+        function computeLlmReport() {
+            if (!llmDetection) { llmReport = null; return; }
+            const rows = getAllRows();
+            llmReport = llmFormats.buildReport(llmDetection.format.id, rows, 500);
+            llmReportRows = rows.length;
+            updateLlmFormatButton();
+            if (chatPanelOpen && chatPanelMode === 'check') renderChatPanel();
+        }
+
+        function updateLlmFormatButton() {
+            const button = document.getElementById('llmFormatBtn');
+            if (!button) return;
+            if (!llmDetection) {
+                button.style.display = 'none';
+                return;
+            }
+            button.style.display = 'flex';
+            document.getElementById('llmFormatLabel').textContent = llmDetection.format.label;
+            const badge = document.getElementById('llmIssueBadge');
+            const problems = llmReport ? llmReport.errorCount + llmReport.warningCount : 0;
+            if (problems > 0) {
+                badge.style.display = 'inline-block';
+                badge.textContent = problems > 999 ? '999+' : String(problems);
+                badge.classList.toggle('has-errors', llmReport.errorCount > 0);
+                badge.title = llmReport.errorCount + ' errors, ' + llmReport.warningCount + ' warnings';
+            } else {
+                badge.style.display = 'none';
+            }
+            button.classList.toggle('toggled', chatPanelOpen);
+        }
+
+        function openChatPanel(mode) {
+            if (!llmDetection) return;
+            chatPanelOpen = true;
+            if (mode) chatPanelMode = mode;
+            document.getElementById('chatPanel').style.display = 'flex';
+            if (chatPanelMode === 'check' && !llmReport) computeLlmReport();
+            updateLlmFormatButton();
+            renderChatPanel();
+        }
+
+        function closeChatPanel() {
+            chatPanelOpen = false;
+            const panel = document.getElementById('chatPanel');
+            if (panel) panel.style.display = 'none';
+            updateLlmFormatButton();
+        }
+
+        function toggleChatPanel() {
+            if (chatPanelOpen) closeChatPanel();
+            else openChatPanel();
+        }
+
+        // Cursor moves come in bursts (holding an arrow key): draw once they settle
+        function scheduleChatPanelRender() {
+            if (!chatPanelOpen || chatPanelRenderTimer) return;
+            chatPanelRenderTimer = setTimeout(() => {
+                chatPanelRenderTimer = null;
+                renderChatPanel();
+            }, 30);
+        }
+
+        // The row the panel shows: the selected one, else the first on screen
+        function getChatRowIndex() {
+            const rowIndices = currentData.rowIndices || [];
+            if (selectedRowActualIndex !== null && selectedRowActualIndex >= 0 && selectedRowActualIndex < getAllRows().length) {
+                return selectedRowActualIndex;
+            }
+            return rowIndices.length ? rowIndices[0] : null;
+        }
+
+        // Step the selection to the previous/next row of the current view
+        function stepChatRow(direction) {
+            const rowIndices = currentData.rowIndices || [];
+            const current = getChatRowIndex();
+            const position = current === null ? -1 : rowIndices.indexOf(current);
+            const target = position === -1 ? 0 : position + direction;
+            if (target < 0 || target >= rowIndices.length) return;
+            jumpToDisplayRow(target);
+            scheduleChatPanelRender();
+        }
+
+        function jumpToFileRow(actualRowIndex) {
+            const position = (currentData.rowIndices || []).indexOf(actualRowIndex);
+            if (position === -1) return; // Filtered out by the search
+            jumpToDisplayRow(position);
+            scheduleChatPanelRender();
+        }
+
+        function renderChatPanel() {
+            if (!chatPanelOpen || !llmDetection) return;
+            document.querySelectorAll('.chat-panel-tabs button').forEach(button => {
+                button.classList.toggle('active', button.dataset.chatMode === chatPanelMode);
+            });
+            const body = document.getElementById('chatPanelBody');
+            const nav = document.getElementById('chatPanelNav');
+            body.textContent = '';
+            if (chatPanelMode === 'check') {
+                nav.style.display = 'none';
+                renderLlmCheck(body);
+                return;
+            }
+            nav.style.display = 'flex';
+            const rowIndex = getChatRowIndex();
+            const rows = getAllRows();
+            const rowIndices = currentData.rowIndices || [];
+            const position = rowIndex === null ? -1 : rowIndices.indexOf(rowIndex);
+            document.getElementById('chatPrevBtn').disabled = position <= 0;
+            document.getElementById('chatNextBtn').disabled = position === -1 || position >= rowIndices.length - 1;
+            if (rowIndex === null) {
+                document.getElementById('chatRowLabel').textContent = 'No rows';
+                return;
+            }
+            document.getElementById('chatRowLabel').textContent = 'Row ' + (rowIndex + 1).toLocaleString() + ' of ' + rows.length.toLocaleString();
+            if (llmDetection.format.scope === 'file') {
+                renderSessionTimeline(body, rows, rowIndex);
+            } else {
+                renderRowConversation(body, rows[rowIndex], rowIndex);
+            }
+        }
+
+        function renderRowConversation(container, row, rowIndex) {
+            const id = llmDetection.format.id;
+            if (!llmFormats.matchesFormat(id, row)) {
+                const empty = document.createElement('div');
+                empty.className = 'chat-empty';
+                empty.textContent = 'This row is not in ' + llmDetection.format.label + ' format.';
+                container.appendChild(empty);
+                return;
+            }
+            const conversation = llmFormats.toConversation(id, row, rowIndex);
+            if (conversation.meta && conversation.meta.length) {
+                const dl = document.createElement('dl');
+                dl.className = 'chat-meta';
+                conversation.meta.forEach(pair => {
+                    const dt = document.createElement('dt');
+                    dt.textContent = pair[0];
+                    const dd = document.createElement('dd');
+                    dd.textContent = pair[1];
+                    dl.appendChild(dt);
+                    dl.appendChild(dd);
+                });
+                container.appendChild(dl);
+            }
+            conversation.messages.forEach(message => container.appendChild(createChatMessage(message, false)));
+            if (conversation.branches && conversation.branches.length) {
+                const branches = document.createElement('div');
+                branches.className = 'chat-branches';
+                conversation.branches.forEach((branch, index) => {
+                    const column = document.createElement('div');
+                    column.className = 'chat-branch branch-' + index;
+                    const label = document.createElement('div');
+                    label.className = 'chat-branch-label';
+                    label.textContent = branch.label;
+                    column.appendChild(label);
+                    branch.messages.forEach(message => column.appendChild(createChatMessage(message, false)));
+                    branches.appendChild(column);
+                });
+                container.appendChild(branches);
+            }
+            if (!conversation.messages.length && !(conversation.branches && conversation.branches.length)) {
+                const empty = document.createElement('div');
+                empty.className = 'chat-empty';
+                empty.textContent = 'No messages in this row.';
+                container.appendChild(empty);
+            }
+        }
+
+        // A session file is one conversation spread over many lines: draw the
+        // timeline around the selected row and highlight that row's messages
+        function renderSessionTimeline(container, rows, rowIndex) {
+            const id = llmDetection.format.id;
+            const messages = [];
+            let anchor = -1;
+            for (let i = 0; i < rows.length; i++) {
+                if (i === rowIndex) anchor = messages.length;
+                if (!llmFormats.matchesFormat(id, rows[i])) continue;
+                const conversation = llmFormats.toConversation(id, rows[i], i);
+                for (let j = 0; j < conversation.messages.length; j++) messages.push(conversation.messages[j]);
+            }
+            if (!messages.length) {
+                const empty = document.createElement('div');
+                empty.className = 'chat-empty';
+                empty.textContent = 'No messages in this session.';
+                container.appendChild(empty);
+                return;
+            }
+            if (anchor === -1) anchor = 0;
+            const start = Math.max(0, Math.min(anchor - Math.floor(CHAT_PANEL_MAX_MESSAGES / 3), messages.length - CHAT_PANEL_MAX_MESSAGES));
+            const end = Math.min(messages.length, start + CHAT_PANEL_MAX_MESSAGES);
+            if (start > 0) container.appendChild(createTruncationNote(start + ' earlier messages not shown - select an earlier row to see them'));
+            let current = null;
+            for (let i = start; i < end; i++) {
+                const element = createChatMessage(messages[i], true);
+                if (messages[i].row === rowIndex) {
+                    element.classList.add('current-row');
+                    if (!current) current = element;
+                }
+                container.appendChild(element);
+            }
+            if (end < messages.length) container.appendChild(createTruncationNote((messages.length - end) + ' later messages not shown - select a later row to see them'));
+            if (current) current.scrollIntoView({ block: 'nearest' });
+        }
+
+        function createTruncationNote(text) {
+            const note = document.createElement('div');
+            note.className = 'chat-truncated';
+            note.textContent = text;
+            return note;
+        }
+
+        function createChatMessage(message, linkRow) {
+            const element = document.createElement('div');
+            const roleClass = String(message.role || '').toLowerCase().replace(/[^a-z0-9_-]/g, '');
+            element.className = 'chat-msg role-' + roleClass;
+            if (message.weight === 0) element.classList.add('weight-zero');
+
+            const head = document.createElement('div');
+            head.className = 'chat-msg-head';
+            const role = document.createElement('span');
+            role.className = 'chat-role';
+            role.textContent = message.role;
+            head.appendChild(role);
+            const tags = [];
+            if (message.name) tags.push(message.name);
+            if (message.model) tags.push(message.model);
+            if (message.weight === 0) tags.push('weight 0 - not trained on');
+            tags.forEach(text => {
+                const tag = document.createElement('span');
+                tag.className = 'chat-tag';
+                tag.textContent = text;
+                head.appendChild(tag);
+            });
+            if (linkRow && typeof message.row === 'number') {
+                const ref = document.createElement('span');
+                ref.className = 'chat-row-ref';
+                ref.textContent = 'row ' + (message.row + 1);
+                head.appendChild(ref);
+                element.dataset.row = String(message.row);
+                element.title = 'Show row ' + (message.row + 1) + ' in the table';
+                element.addEventListener('click', (e) => {
+                    // Let clicks on disclosure widgets and buttons do their own thing
+                    if (e.target.closest('summary, button')) return;
+                    jumpToFileRow(message.row);
+                });
+            }
+            element.appendChild(head);
+            (message.parts || []).forEach(part => element.appendChild(createChatPart(part)));
+            return element;
+        }
+
+        // Long text shows a preview with a button for the rest, so one huge
+        // message doesn't make the panel crawl
+        function createChatText(text, className) {
+            const div = document.createElement('div');
+            div.className = className || 'chat-text';
+            const full = String(text || '');
+            if (full.length <= CHAT_PART_PREVIEW_CHARS) {
+                div.textContent = full;
+                return div;
+            }
+            div.textContent = full.slice(0, CHAT_PART_PREVIEW_CHARS) + '…';
+            const wrapper = document.createElement('div');
+            wrapper.appendChild(div);
+            const more = document.createElement('button');
+            more.className = 'chat-show-more';
+            more.textContent = 'Show all (' + full.length.toLocaleString() + ' characters)';
+            more.addEventListener('click', () => {
+                div.textContent = full;
+                more.remove();
+            });
+            wrapper.appendChild(more);
+            return wrapper;
+        }
+
+        function createChatPart(part) {
+            const wrapper = document.createElement('div');
+            wrapper.className = 'chat-part';
+            if (part.kind === 'text') {
+                wrapper.appendChild(createChatText(part.text));
+            } else if (part.kind === 'thinking') {
+                const details = document.createElement('details');
+                details.className = 'chat-thinking';
+                const summary = document.createElement('summary');
+                summary.textContent = 'Thinking';
+                details.appendChild(summary);
+                details.appendChild(createChatText(part.text));
+                wrapper.appendChild(details);
+            } else if (part.kind === 'tool_call' || part.kind === 'tool_result') {
+                const box = document.createElement('div');
+                box.className = 'chat-tool' + (part.isError ? ' is-error' : '');
+                const title = document.createElement('div');
+                title.className = 'chat-tool-title';
+                title.textContent = (part.kind === 'tool_call' ? '→ ' : '← ') +
+                    (part.name || (part.kind === 'tool_call' ? 'tool call' : 'tool result')) +
+                    (part.isError ? ' (error)' : '') +
+                    (part.id ? '  ·  ' + part.id : '');
+                box.appendChild(title);
+                if (part.text) {
+                    const pre = document.createElement('pre');
+                    pre.textContent = part.text.length > 20000 ? part.text.slice(0, 20000) + '…' : part.text;
+                    box.appendChild(pre);
+                }
+                wrapper.appendChild(box);
+            } else if (part.kind === 'image') {
+                const image = document.createElement('div');
+                image.className = 'chat-image';
+                image.textContent = '[image] ' + (part.text || '');
+                wrapper.appendChild(image);
+            } else {
+                const details = document.createElement('details');
+                details.className = 'chat-other';
+                const summary = document.createElement('summary');
+                summary.textContent = part.name || 'other content';
+                details.appendChild(summary);
+                const pre = document.createElement('pre');
+                const text = String(part.text || '');
+                pre.textContent = text.length > 20000 ? text.slice(0, 20000) + '…' : text;
+                details.appendChild(pre);
+                // Short one-liners (session events) read better open
+                if (text.length < 160 && text.indexOf('{') !== 0) details.open = true;
+                wrapper.appendChild(details);
+            }
+            return wrapper;
+        }
+
+        function renderLlmCheck(container) {
+            const format = llmDetection.format;
+            const title = document.createElement('div');
+            title.className = 'llm-check-title';
+            title.textContent = format.label;
+            container.appendChild(title);
+            const desc = document.createElement('div');
+            desc.className = 'llm-check-desc';
+            desc.textContent = format.description;
+            container.appendChild(desc);
+
+            if (!llmReport) {
+                const run = document.createElement('button');
+                run.className = 'modal-button modal-button-primary';
+                run.textContent = 'Check all ' + getAllRows().length.toLocaleString() + ' rows';
+                run.addEventListener('click', () => computeLlmReport());
+                container.appendChild(run);
+                return;
+            }
+
+            const report = llmReport;
+            const stats = [];
+            stats.push(['Rows', report.rows.toLocaleString()]);
+            if (format.scope === 'row') {
+                stats.push(['Messages', report.messages.toLocaleString() + (report.conversations ? ' (avg ' + (report.messages / report.conversations).toFixed(1) + ', max ' + report.maxTurns + ' per row)' : '')]);
+            } else {
+                stats.push(['Messages', report.messages.toLocaleString()]);
+            }
+            const roles = Object.keys(report.roleCounts).sort((a, b) => report.roleCounts[b] - report.roleCounts[a]);
+            if (roles.length) stats.push(['Roles', roles.map(r => r + ' ' + report.roleCounts[r].toLocaleString()).join(', ')]);
+            stats.push(['Tokens (est.)', '≈ ' + report.estimatedTokens.toLocaleString() + (format.scope === 'row' ? ' total, ≈ ' + report.maxRowTokens.toLocaleString() + ' in the longest row' : '')]);
+            const models = Object.keys(report.models).sort((a, b) => report.models[b] - report.models[a]);
+            if (models.length) stats.push(['Models', models.slice(0, 5).map(m => m + (models.length > 1 ? ' (' + report.models[m].toLocaleString() + ')' : '')).join(', ') + (models.length > 5 ? ', …' : '')]);
+            if (report.succeeded || report.failed) stats.push(['Requests', report.succeeded.toLocaleString() + ' succeeded, ' + report.failed.toLocaleString() + ' failed']);
+            if (currentData.errorCount > 0) stats.push(['Invalid lines', currentData.errorCount.toLocaleString() + ' (not JSON - see Raw view)']);
+
+            const dl = document.createElement('dl');
+            dl.className = 'chat-meta';
+            stats.forEach(pair => {
+                const dt = document.createElement('dt');
+                dt.textContent = pair[0];
+                const dd = document.createElement('dd');
+                dd.textContent = pair[1];
+                dl.appendChild(dt);
+                dl.appendChild(dd);
+            });
+            container.appendChild(dl);
+
+            const status = document.createElement('div');
+            status.className = 'llm-check-status';
+            if (report.errorCount === 0 && report.warningCount === 0) {
+                status.classList.add('ok');
+                status.textContent = 'No problems found';
+            } else {
+                status.textContent = report.errorCount.toLocaleString() + ' errors, ' + report.warningCount.toLocaleString() + ' warnings';
+            }
+            container.appendChild(status);
+
+            report.issues.forEach(issue => {
+                const button = document.createElement('button');
+                button.className = 'llm-issue severity-' + issue.severity;
+                const where = document.createElement('span');
+                where.className = 'llm-issue-row';
+                where.textContent = issue.row >= 0 ? 'Row ' + (issue.row + 1) : 'File';
+                button.appendChild(where);
+                button.appendChild(document.createTextNode(issue.message));
+                if (issue.row >= 0) {
+                    button.title = 'Show row ' + (issue.row + 1);
+                    button.addEventListener('click', () => {
+                        jumpToFileRow(issue.row);
+                        // The conversation is what the user wants to see next
+                        if (format.scope === 'row') {
+                            chatPanelMode = 'conversation';
+                            renderChatPanel();
+                        }
+                    });
+                }
+                container.appendChild(button);
+            });
+            if (report.truncated) container.appendChild(createTruncationNote('Only the first ' + report.issues.length + ' problems are listed'));
+
+            const note = document.createElement('div');
+            note.className = 'llm-check-note';
+            note.textContent = 'Token counts are estimates (about 4 characters per token). The checks follow the providers\\' documented upload rules; a provider may still reject a file for limits checked only at upload time (file size, example count, per-example token limits).';
+            container.appendChild(note);
+        }
+
+        function setupChatPanel() {
+            document.getElementById('llmFormatBtn').addEventListener('click', () => toggleChatPanel());
+            document.getElementById('chatPanelCloseBtn').addEventListener('click', () => closeChatPanel());
+            document.getElementById('chatPrevBtn').addEventListener('click', () => stepChatRow(-1));
+            document.getElementById('chatNextBtn').addEventListener('click', () => stepChatRow(1));
+            document.querySelectorAll('.chat-panel-tabs button').forEach(button => {
+                button.addEventListener('click', () => {
+                    chatPanelMode = button.dataset.chatMode;
+                    if (chatPanelMode === 'check' && !llmReport) computeLlmReport();
+                    renderChatPanel();
+                });
+            });
         }
 
         function updateErrorBadge(errorCount) {
@@ -3512,6 +3997,8 @@ export const scripts = `
             if (selectedRowElement && selectedRowElement.classList) {
                 selectedRowElement.classList.add('selected');
             }
+            // The conversation panel follows the selected row
+            scheduleChatPanelRender();
         }
 
         // Move the cursor onto a row without naming a column - the row-number
@@ -3891,6 +4378,7 @@ export const scripts = `
                     currentData.allRows.push(data.rows[i]);
                 }
             }
+            onLlmDataChanged();
             if (Array.isArray(data.parsedLines)) {
                 if (!Array.isArray(currentData.parsedLines)) {
                     currentData.parsedLines = [];

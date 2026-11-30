@@ -9,7 +9,7 @@ const { getHtmlTemplate } = require('../out/webview/template');
 assert.doesNotThrow(() => new Function(scripts), 'webview scripts string must be valid JavaScript');
 
 // Sanity: key functions of the table pipeline are present
-['updateTable', 'buildTableHeader', 'renderTableChunk', 'createTableRow', 'rebuildTable', 'flushDeferredUpdate', 'appendRows', 'restoreTableScroll', 'updateLoadingBanner', 'renderFileInfo', 'toggleFileInfo', 'setDisplaySort', 'watchSortJump', 'checkSortJump', 'hideSortJumpNotice', 'jumpToDisplayRow', 'moveGridCursor', 'moveCellCursor', 'setCellCursor', 'clearCellCursor', 'getCursorPosition', 'getCursorCell', 'editCursorCell', 'isGridNavigationActive'].forEach(name => {
+['updateTable', 'buildTableHeader', 'renderTableChunk', 'createTableRow', 'rebuildTable', 'flushDeferredUpdate', 'appendRows', 'restoreTableScroll', 'updateLoadingBanner', 'renderFileInfo', 'toggleFileInfo', 'setDisplaySort', 'watchSortJump', 'checkSortJump', 'hideSortJumpNotice', 'jumpToDisplayRow', 'moveGridCursor', 'moveCellCursor', 'setCellCursor', 'clearCellCursor', 'getCursorPosition', 'getCursorCell', 'editCursorCell', 'isGridNavigationActive', 'onLlmDataChanged', 'renderChatPanel', 'openChatPanel', 'toggleChatPanel', 'renderLlmCheck'].forEach(name => {
     assert.ok(scripts.includes('function ' + name), 'expected function ' + name + ' in webview scripts');
 });
 
